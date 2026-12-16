@@ -234,7 +234,15 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: build
+          pattern: "*.zip" # only download the .zip files (aka no github pages, handle seperately)
           merge-multiple: true # keeps them in the same directory (ex /mac.zip/mac.zip -> /mac.zip)
+          skip-decompress: true # because they're nicely zipped how i want them to be
+
+      - name: Download web artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: build
 
       - name: Extract GitHub Pages artifact
         run: |
@@ -255,6 +263,7 @@ jobs:
           butler push build/windows.zip "$ITCHIO_NAME:windows-stable"
           butler push build/android.zip "$ITCHIO_NAME:android-stable"
           butler push build/mac.zip "$ITCHIO_NAME:mac-stable"
+
   export-ios:
     name: Export iOS
     runs-on: xcode-27
