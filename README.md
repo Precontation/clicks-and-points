@@ -9,7 +9,7 @@ The sequel to [Click For Points](https://store.steampowered.com/app/2159370/Clic
 
 ## Note
 
-This repo contains all Clicks & Points versions and hosts the web version, but DOES NOT INCLUDE THE SOURCE CODE. its also really vibe coded im so sorry but i can NOT deal with yaml right now. yeah that python script was too im tired. im really sorry :( BUT BUUUUUUT clicks and points is much less! :) so thats why you should play it now!
+This repo contains all Clicks & Points versions and hosts the web version, but DOES NOT INCLUDE THE SOURCE CODE.
 
 Clicks & Points is still a closed-source project (though I may open source it later).
 

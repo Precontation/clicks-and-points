@@ -1,128 +1,67 @@
-name: Build Project
+name: Build Clicks & Points
 
 on:
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash
+
 env:
-  GODOT_VERSION: ${{ vars.GODOT_VERSION }}
-  GODOT_INSTALL_DIR: ${{ github.workspace }}/godot-${{ vars.GODOT_VERSION }}
-  EXPORT_NAME: clicks-and-points
   REPO_TO_CLONE: Precontation/clicks-and-points-source
   PROJECT_PATH: source
 
 jobs:
   export:
-    name: Export (${{ matrix.platform }})
-    runs-on: ubuntu-24.04
-
-    container:
-      image: barichello/godot-ci:${{ vars.GODOT_VERSION }}
+    name: Export ${{ matrix.platform }}
+    runs-on: ubuntu-26.04
 
     strategy:
-      fail-fast: false
+      fail-fast: false # If one platform breaks, the others can keep going
       matrix:
         include:
           - platform: windows
             export_preset: Windows Desktop
-            artifact_name: Clicks & Points.exe
+            output_filename: clicks-and-points.exe
 
           - platform: linux
             export_preset: Linux
-            artifact_name: Clicks & Points.x86_64
+            output_filename: clicks-and-points.x86_64
 
           - platform: web
             export_preset: Web
-            artifact_name: index.html
+            output_filename: clicks-and-points-${{ github.run_id }}.html
 
           - platform: android
             export_preset: Android
-            artifact_name: Clicks & Points.apk
-
+            output_filename: clicks-and-points.apk
     steps:
-      - name: Install dependencies
-        run: |
-          apt-get update
-          apt-get install -y fontconfig
+      - name: Check out public actions repo
+        uses: actions/checkout@v7
 
-      - name: Checkout private source repo
+      - name: Check out private source repo
         uses: actions/checkout@v7
         with:
           repository: ${{ env.REPO_TO_CLONE }}
           token: ${{ secrets.DEPLOY_TOKEN }}
-          lfs: true
-          path: source
-          fetch-depth: 1
-
-      - name: Cache Godot import folder
-        uses: actions/cache@v6
-        with:
-          path: source/.godot/
-          key: >-
-            v2-${{ runner.os }}-${{ matrix.platform }}-godot-${{
-            vars.GODOT_VERSION }}-${{
-            hashFiles(
-              'source/project.godot',
-              'source/export_presets.cfg',
-              'source/**/*.gd',
-              'source/**/*.tres',
-              'source/**/*.tscn',
-              'source/**/*.import'
-            ) }}
+          path: ${{ env.PROJECT_PATH }}
 
       - name: Setup Godot
-        run: |
-          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          mkdir -p "$HOME/.config/godot"
-
-          cp -r \
-            "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/." \
-            "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
-
-          cp -r \
-            "/root/.config/godot/." \
-            "$HOME/.config/godot/"
-
-      - name: Cache Gradle
-        if: matrix.platform == 'android'
-        uses: actions/cache@v6
+        uses: ./.github/actions/setup-godot
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: >-
-            gradle-${{ runner.os }}-godot-${{
-            vars.GODOT_VERSION }}-${{
-            hashFiles(
-              'source/export_presets.cfg',
-              'source/android/plugins/**/*.aar'
-            ) }}
-          restore-keys: |
-            gradle-${{ runner.os }}-godot-${{ vars.GODOT_VERSION }}-
-            gradle-${{ runner.os }}-
+          godot-version: ${{ vars.GODOT_VERSION }}
 
-      - name: Setup Android SDK
+      - name: Setup Android
         if: matrix.platform == 'android'
-        run: |
-          sdkmanager --sdk_root="$ANDROID_HOME" \
-            "platform-tools" \
-            "build-tools;35.0.1" \
-            "platforms;android-35" \
-            "cmdline-tools;latest" \
-            "cmake;3.10.2.4988404" \
-            "ndk;28.1.13356709"
+        uses: ./.github/actions/setup-android
+        with:
+          godot-version: ${{ vars.GODOT_VERSION }}
+          android-release-keystore-base64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
 
-      - name: Setup Android release keystore
-        if: matrix.platform == 'android'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+      - name: Import Godot Project
+        working-directory: ${{ env.PROJECT_PATH }}
         run: |
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > /tmp/release.keystore
-          chmod 600 /tmp/release.keystore
-
-      - name: Import project
-        working-directory: source
-        run: |
-          godot --headless --editor --quit
+          godot --headless --import
 
       - name: Build
         env:
@@ -133,66 +72,148 @@ jobs:
           mkdir -p "build/${{ matrix.platform }}"
           cd "$PROJECT_PATH"
 
-          if [ "${{ matrix.platform }}" = "web" ]; then
-            OUTPUT_NAME="clicks-and-points-${{ github.run_id }}.html"
-          else
-            OUTPUT_NAME="${{ matrix.artifact_name }}"
-          fi
-
-          if [ "${{ matrix.platform }}" = "android" ]; then
-            godot \
+          godot \
               --headless \
               --verbose \
-              --install-android-build-template \
-              --export-release \
+              ${{ matrix.platform == 'android' && '--install-android-build-template' || '' }} --export-release \
               "${{ matrix.export_preset }}" \
-              "../build/${{ matrix.platform }}/${OUTPUT_NAME}"
-          else
-            godot \
-              --headless \
-              --verbose \
-              --export-release \
-              "${{ matrix.export_preset }}" \
-              "../build/${{ matrix.platform }}/${OUTPUT_NAME}"
-          fi
+              "../build/${{ matrix.platform }}/${{ matrix.output_filename }}"
 
-          if [ "${{ matrix.platform }}" = "web" ]; then
-            cp \
-              "../build/web/clicks-and-points-${{ github.run_id }}.html" \
-              "../build/web/index.html"
-          fi
+      - name: Prepare web export
+        if: matrix.platform == 'web'
+        run: cp
+          "build/web/${{ matrix.output_filename }}"
+          "build/web/index.html"
 
-      - name: Upload artifact
+      - name: Prepare every other export lol
+        if: matrix.platform != 'web'
+        run: |
+          cd build/${{ matrix.platform }}
+          zip -qry "../${{ matrix.platform }}.zip" .
+
+      - name: Upload artifact (no web)
+        if: matrix.platform != 'web'
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.platform }}
-          path: build/${{ matrix.platform }}
+          path: build/${{ matrix.platform }}.zip
+          archive: false
           if-no-files-found: error
 
-  deploy-web:
-    name: Deploy Web to GitHub Pages
-    runs-on: ubuntu-24.04
+      - name: Upload Github Pages artifact
+        if: matrix.platform == 'web'
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: build/${{ matrix.platform }}
+
+  deploy-pages:
     needs: export
 
     permissions:
-      contents: write
+      pages: write # to deploy to Pages
+      id-token: write # to verify the deployment originates from an appropriate source
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  export-mac:
+    name: Export macOS
+    runs-on: xcode-27
+
+    env:
+      BUILD_FILENAME: "clicks-and-points.app"
 
     steps:
-      - name: Checkout public repo
+      - name: Check out public actions repo
         uses: actions/checkout@v7
 
-      - name: Download web artifact
-        uses: actions/download-artifact@v8
+      - name: Check out private source repo
+        uses: actions/checkout@v7
         with:
-          name: web
-          path: build/web
+          repository: ${{ env.REPO_TO_CLONE }}
+          token: ${{ secrets.DEPLOY_TOKEN }}
+          path: ${{ env.PROJECT_PATH }}
 
-      - name: Deploy to GitHub Pages
-        uses: JamesIves/github-pages-deploy-action@v4
+      - name: Setup Godot
+        uses: ./.github/actions/setup-godot
         with:
-          branch: gh-pages
-          folder: build/web
-          clean: true
+          godot-version: ${{ vars.GODOT_VERSION }}
+
+      - name: Import Godot project
+        working-directory: ${{ env.PROJECT_PATH }}
+        run: |
+          godot --headless --import
+
+      - name: Setup actool
+        run: |
+          ACTOOL_PATH="$(xcrun --find actool)"
+
+          echo "$(dirname "$ACTOOL_PATH")" >> "$GITHUB_PATH"
+
+          "$ACTOOL_PATH" --version
+
+      - name: Build
+        run: |
+          mkdir -p "build/mac"
+          cd "$PROJECT_PATH"
+
+          # Save some reusable variables
+          APP="../build/mac/${{ env.BUILD_FILENAME }}"
+          PLIST="$APP/Contents/Info.plist"
+
+          # Run the actual build
+          godot \
+            --headless \
+            --verbose \
+            --export-release \
+            "macOS" \
+            "$APP"
+
+          # Verify the asset catalog was compiled
+          test -f "$APP/Contents/Resources/Assets.car"
+
+          # Verify the app icon name exists in the plist
+          plutil -extract CFBundleIconName raw "$PLIST"
+
+      - name: Create certificate file
+        run: |
+          echo '${{ secrets.MACOS_CERT_P12_BASE64 }}' \
+            | base64 -D > cert.p12
+
+      - name: Write App Store Connect key
+        run: |
+          cat > app_store_connect_key.json <<'EOF'
+          ${{ secrets.APP_STORE_CONNECT_API_KEY_JSON }}
+          EOF
+
+      - name: Sign and notarize
+        uses: indygreg/apple-code-sign-action@v1
+        with:
+          input_path: build/mac/${{ env.BUILD_FILENAME }}
+          p12_file: cert.p12
+          p12_password: ${{ secrets.CERT_PASSWORD }}
+          sign_args: --code-signature-flags=runtime # Enable hardened runtime (required for notarization)
+          app_store_connect_api_key_json_file: app_store_connect_key.json
+          notarize: true
+          staple: true # Allows offline notarization verification
+
+      - name: Package Mac app
+        run: |
+          cd build/mac
+          zip -qry "mac.zip" "${{ env.BUILD_FILENAME }}"
+
+      - name: Upload Mac artifact
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/mac/mac.zip
+          archive: false
+          if-no-files-found: error
 
   deploy-itch:
     name: Deploy to itch.io
@@ -209,8 +230,14 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: build
+          merge-multiple: true # keeps them in the same directory (ex /mac.zip/mac.zip -> /mac.zip)
 
-      - name: Install butler
+      - name: Extract GitHub Pages artifact
+        run: |
+          mkdir -p build/web
+          tar -xf build/artifact.tar -C build/web
+
+      - name: Set Up Butler
         run: |
           curl -fL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
           unzip -q butler.zip -d butler
@@ -219,310 +246,63 @@ jobs:
 
       - name: Push to itch.io
         run: |
-          ls -R build
           butler push build/web "$ITCHIO_NAME:web-stable"
-          butler push build/linux "$ITCHIO_NAME:linux-stable"
-          butler push build/windows "$ITCHIO_NAME:windows-stable"
-          butler push build/android "$ITCHIO_NAME:android-stable"
-          butler push "$(find build -name mac.zip | head -n1)" "$ITCHIO_NAME:mac-stable"
-
-  export-mac:
-    name: Export (mac)
-    runs-on: macos-26
-
-    steps:
-      - name: Checkout private source repo
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ env.REPO_TO_CLONE }}
-          token: ${{ secrets.DEPLOY_TOKEN }}
-          lfs: true
-          path: source
-          fetch-depth: 1
-
-      - name: Cache Godot import folder
-        uses: actions/cache@v6
-        with:
-          path: source/.godot/
-          key: >-
-            v2-${{ runner.os }}-mac-godot-${{
-            vars.GODOT_VERSION }}-${{
-            hashFiles(
-              'source/project.godot',
-              'source/export_presets.cfg',
-              'source/**/*.gd',
-              'source/**/*.tres',
-              'source/**/*.tscn',
-              'source/**/*.import'
-            ) }}
-
-      - name: Cache Godot and export templates
-        id: cache-godot
-        uses: actions/cache@v6
-        with:
-          path: |
-            ${{ env.GODOT_INSTALL_DIR }}/godot
-            ~/Library/Application Support/Godot/export_templates/${{ vars.GODOT_VERSION }}.stable
-          key: godot-${{ vars.GODOT_VERSION }}
-
-      - name: Setup Godot
-        if: steps.cache-godot.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "${{ env.GODOT_INSTALL_DIR }}/godot"
-
-          curl --http1.1 -fL \
-            --retry 5 \
-            --retry-all-errors \
-            --retry-delay 2 \
-            "https://downloads.godotengine.org/?version=${GODOT_VERSION}&flavor=stable&slug=macos.universal.zip&platform=macos.universal" \
-            -o "${{ env.GODOT_INSTALL_DIR }}/godot.zip"
-
-          ditto -x -k "${{ env.GODOT_INSTALL_DIR }}/godot.zip" "${{ env.GODOT_INSTALL_DIR }}/godot"
-
-      - name: Setup export templates
-        if: steps.cache-godot.outputs.cache-hit != 'true'
-        run: |
-          curl --http1.1 -fL \
-            --retry 5 \
-            --retry-all-errors \
-            --retry-delay 2 \
-            --continue-at - \
-            "https://downloads.godotengine.org/?version=${GODOT_VERSION}&flavor=stable&slug=export_templates.tpz&platform=templates" \
-            -o "${{ env.GODOT_INSTALL_DIR }}/templates.tpz"
-
-          mkdir -p "${{ env.GODOT_INSTALL_DIR }}/templates"
-          ditto -x -k "${{ env.GODOT_INSTALL_DIR }}/templates.tpz" "${{ env.GODOT_INSTALL_DIR }}/templates"
-
-          TEMPLATE_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
-
-          mkdir -p "$TEMPLATE_DIR"
-          cp -R "${{ env.GODOT_INSTALL_DIR }}/templates/templates/." "$TEMPLATE_DIR/"
-
-      - name: Add Godot to PATH
-        run: |
-          mkdir -p "${{ env.GODOT_INSTALL_DIR }}/bin"
-
-          ln -sf \
-            "${{ env.GODOT_INSTALL_DIR }}/godot/Godot.app/Contents/MacOS/Godot" \
-            "${{ env.GODOT_INSTALL_DIR }}/bin/godot"
-
-          echo "${{ env.GODOT_INSTALL_DIR }}/bin" >> "$GITHUB_PATH"
-
-      - name: Setup actool
-        run: |
-          ACTOOL_PATH="$(xcrun --find actool)"
-
-          ln -s "$ACTOOL_PATH" "${{ env.GODOT_INSTALL_DIR }}/bin/actool"
-
-          godot --version
-          actool --version
-
-      - name: Build Mac
-        shell: bash
-        run: |
-          mkdir -p build/mac
-          cd "$PROJECT_PATH"
-
-          set +e
-
-          godot \
-            --headless \
-            --verbose \
-            --export-release \
-            "macOS" \
-            "../build/mac/Clicks & Points.app" \
-            2>&1 | tee "$RUNNER_TEMP/godot-export.log"
-
-          GODOT_EXIT=${PIPESTATUS[0]}
-
-          set -e
-
-          APP="../build/mac/Clicks & Points.app"
-          PLIST="$APP/Contents/Info.plist"
-
-          # Make sure Godot actually completed the export.
-          grep -q "\[ DONE \].*export" "$RUNNER_TEMP/godot-export.log"
-
-          # Validate the generated app.
-          test -d "$APP"
-          test -f "$PLIST"
-          plutil -lint "$PLIST"
-
-          EXECUTABLE="$(plutil -extract CFBundleExecutable raw "$PLIST")"
-          test -f "$APP/Contents/MacOS/$EXECUTABLE"
-
-          # Verify the Liquid Glass icon actually got compiled.
-          test -f "$APP/Contents/Resources/Assets.car"
-          plutil -extract CFBundleIconName raw "$PLIST"
-
-          if [ "$GODOT_EXIT" -eq 0 ]; then
-            exit 0
-          fi
-
-          if [ "$GODOT_EXIT" -eq 134 ]; then
-            echo "::warning::Godot 4.7.1 crashed during shutdown after completing and validating the macOS export."
-            exit 0
-          fi
-
-          echo "Godot failed with unexpected exit code $GODOT_EXIT"
-          exit "$GODOT_EXIT"
-
-      - name: Create certificate file
-        run: |
-          echo '${{ secrets.MACOS_CERT_P12_BASE64 }}' \
-            | base64 -D > cert.p12
-
-      - name: Write App Store Connect key
-        run: |
-          cat > app_store_connect_key.json <<'EOF'
-          ${{ secrets.APP_STORE_CONNECT_API_KEY_JSON }}
-          EOF
-
-      - name: Sign and notarize
-        uses: indygreg/apple-code-sign-action@v1
-        with:
-          input_path: build/mac/Clicks & Points.app
-          notarize: true
-          staple: true
-          p12_file: cert.p12
-          p12_password: ${{ secrets.CERT_PASSWORD }}
-          app_store_connect_api_key_json_file: app_store_connect_key.json
-          sign_args: --code-signature-flags=runtime
-
-      - name: Package Mac app
-        run: |
-          cd build/mac
-          zip -qry "mac.zip" "Clicks & Points.app"
-
-      - name: Upload Mac artifact
-        uses: actions/upload-artifact@v7
-        with:
-          path: build/mac/mac.zip
-          archive: false
-          if-no-files-found: error
-
+          butler push build/linux.zip "$ITCHIO_NAME:linux-stable"
+          butler push build/windows.zip "$ITCHIO_NAME:windows-stable"
+          butler push build/android.zip "$ITCHIO_NAME:android-stable"
+          butler push build/mac.zip "$ITCHIO_NAME:mac-stable"
   export-ios:
-    name: Export (iOS)
-    runs-on: macos-26
+    name: Export iOS
+    runs-on: xcode-27
+
+    env:
+      BUILD_NAME: clicks-and-points
+      BUILD_PATH: build/ios
 
     steps:
-      - name: Checkout private source repo
+      - name: Check out public actions repo
+        uses: actions/checkout@v7
+
+      - name: Check out private source repo
         uses: actions/checkout@v7
         with:
           repository: ${{ env.REPO_TO_CLONE }}
           token: ${{ secrets.DEPLOY_TOKEN }}
-          lfs: true
-          path: source
-          fetch-depth: 1
-
-      - name: Cache Godot import folder
-        uses: actions/cache@v6
-        with:
-          path: source/.godot/
-          key: >-
-            v2-${{ runner.os }}-ios-godot-${{
-            vars.GODOT_VERSION }}-${{
-            hashFiles(
-              'source/project.godot',
-              'source/export_presets.cfg',
-              'source/**/*.gd',
-              'source/**/*.tres',
-              'source/**/*.tscn',
-              'source/**/*.import'
-            ) }}
-
-      - name: Cache Godot and export templates
-        id: cache-godot
-        uses: actions/cache@v6
-        with:
-          path: |
-            ${{ env.GODOT_INSTALL_DIR }}/godot
-            ~/Library/Application Support/Godot/export_templates/${{ vars.GODOT_VERSION }}.stable
-          key: godot-${{ vars.GODOT_VERSION }}
+          path: ${{ env.PROJECT_PATH }}
 
       - name: Setup Godot
-        if: steps.cache-godot.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-godot
+        with:
+          godot-version: ${{ vars.GODOT_VERSION }}
+
+      - name: Import Godot project
+        working-directory: ${{ env.PROJECT_PATH }}
         run: |
-          mkdir -p "${{ env.GODOT_INSTALL_DIR }}/godot"
+          godot --headless --import
 
-          curl --http1.1 -fL \
-            --retry 5 \
-            --retry-all-errors \
-            --retry-delay 2 \
-            "https://downloads.godotengine.org/?version=${GODOT_VERSION}&flavor=stable&slug=macos.universal.zip&platform=macos.universal" \
-            -o "${{ env.GODOT_INSTALL_DIR }}/godot.zip"
+      - name: Import Apple signing certificate
+        # Exact SHA because these are important secrets! We dont want supply-chain attacks
+        uses: Apple-Actions/import-codesign-certs@b5383db6ebe59360e9683ccce1474ec1bb6b92e5
+        with:
+          p12-file-base64: ${{ secrets.IOS_BUILD_CERTIFICATE_BASE64 }}
+          p12-password: ${{ secrets.IOS_P12_PASSWORD }}
 
-          ditto -x -k "${{ env.GODOT_INSTALL_DIR }}/godot.zip" "${{ env.GODOT_INSTALL_DIR }}/godot"
-
-      - name: Setup export templates
-        if: steps.cache-godot.outputs.cache-hit != 'true'
-        run: |
-          curl --http1.1 -fL \
-            --retry 5 \
-            --retry-all-errors \
-            --retry-delay 2 \
-            --continue-at - \
-            "https://downloads.godotengine.org/?version=${GODOT_VERSION}&flavor=stable&slug=export_templates.tpz&platform=templates" \
-            -o "${{ env.GODOT_INSTALL_DIR }}/templates.tpz"
-
-          mkdir -p "${{ env.GODOT_INSTALL_DIR }}/templates"
-          ditto -x -k "${{ env.GODOT_INSTALL_DIR }}/templates.tpz" "${{ env.GODOT_INSTALL_DIR }}/templates"
-
-          TEMPLATE_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
-
-          mkdir -p "$TEMPLATE_DIR"
-          cp -R "${{ env.GODOT_INSTALL_DIR }}/templates/templates/." "$TEMPLATE_DIR/"
-
-      - name: Add Godot to PATH
-        run: |
-          mkdir -p "${{ env.GODOT_INSTALL_DIR }}/bin"
-
-          ln -sf \
-            "${{ env.GODOT_INSTALL_DIR }}/godot/Godot.app/Contents/MacOS/Godot" \
-            "${{ env.GODOT_INSTALL_DIR }}/bin/godot"
-
-          echo "${{ env.GODOT_INSTALL_DIR }}/bin" >> "$GITHUB_PATH"
-
-      - name: Install Apple signing certificate and profile
-        shell: bash
+      - name: Install iOS provisioning profile
         env:
-          IOS_BUILD_CERTIFICATE_BASE64: ${{ secrets.IOS_BUILD_CERTIFICATE_BASE64 }}
-          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
           IOS_BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_BUILD_PROVISION_PROFILE_BASE64 }}
         run: |
-          set -euo pipefail
-
-          : "${IOS_BUILD_CERTIFICATE_BASE64:?Missing IOS_BUILD_CERTIFICATE_BASE64 secret}"
-          : "${IOS_P12_PASSWORD:?Missing IOS_P12_PASSWORD secret}"
-          : "${IOS_BUILD_PROVISION_PROFILE_BASE64:?Missing IOS_BUILD_PROVISION_PROFILE_BASE64 secret}"
-
-          CERTIFICATE_PATH="$RUNNER_TEMP/ios-distribution.p12"
           PROFILE_PATH="$RUNNER_TEMP/ios-app-store.mobileprovision"
           PROFILE_PLIST="$RUNNER_TEMP/ios-app-store.plist"
-          KEYCHAIN_PATH="$RUNNER_TEMP/ios-signing.keychain-db"
-          KEYCHAIN_PASSWORD="$(openssl rand -hex 32)"
 
-          printf '%s' "$IOS_BUILD_CERTIFICATE_BASE64" |
-            base64 --decode -o "$CERTIFICATE_PATH"
+          # Decode the provisioning profile and save it to a file
           printf '%s' "$IOS_BUILD_PROVISION_PROFILE_BASE64" |
-            base64 --decode -o "$PROFILE_PATH"
+              base64 --decode -o "$PROFILE_PATH"
 
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security import "$CERTIFICATE_PATH" \
-            -P "$IOS_P12_PASSWORD" \
-            -A \
-            -t cert \
-            -f pkcs12 \
-            -k "$KEYCHAIN_PATH"
-          security set-key-partition-list \
-            -S apple-tool:,apple: \
-            -k "$KEYCHAIN_PASSWORD" \
-            "$KEYCHAIN_PATH"
-          security list-keychains -d user -s "$KEYCHAIN_PATH"
-
+          # Decode the signed provisioning profile (yes, double decoding idk man apple is confusing)
+          # Then saving it to a file
           security cms -D -i "$PROFILE_PATH" > "$PROFILE_PLIST"
+
+          # And retrieve the UUID, saving it to a variable
           PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$PROFILE_PLIST")"
 
           PROFILES_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
@@ -530,113 +310,69 @@ jobs:
           mkdir -p "$PROFILES_DIR"
           cp "$PROFILE_PATH" "$INSTALLED_PROFILE"
 
-          # Use the UUID instead of the profile name. Besides being unambiguous,
-          # this avoids XML-breaking characters such as the ampersand in the
-          # profile name "Clicks & Points" when Godot creates export_options.plist.
+          # Use the UUID instead of the profile name, preventing the & in "Clicks & Points"
+          # from freaking out and breaking XML
           #
-          # Godot 4.7.1 accidentally reads the DEBUG UUID environment variable
-          # for Release exports, so set both names. The Release name keeps this
-          # working after that upstream typo is fixed.
+          # Godot has a bug/typo in its build system that breaks it unfortunately
+          # I pushed a PR: https://github.com/godotengine/godot/pull/126548
+          # So hopefully it'l be fixed
+          # For right now though, just set manually.
           echo "GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_DEBUG=$PROFILE_UUID" >> "$GITHUB_ENV"
           echo "GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_RELEASE=$PROFILE_UUID" >> "$GITHUB_ENV"
-          echo "IOS_INSTALLED_PROFILE=$INSTALLED_PROFILE" >> "$GITHUB_ENV"
 
-          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
-
-      - name: Checkout public workflow repo
-        uses: actions/checkout@v7
-        with:
-          path: workflow
-
-      - name: Build iOS
-        shell: bash
+      - name: Export Xcode Project
         run: |
-          mkdir -p build/iOS
+          mkdir -p "${{ env.BUILD_PATH }}"
           cd "$PROJECT_PATH"
 
-          set +e
+          # Save some reusable variables
+          OUTPUT_PATH="../${{ env.BUILD_PATH }}/${{ env.BUILD_NAME }}.ipa"
 
-          # Godot warns that spaces in an exported iOS project name can
-          # corrupt the generated Xcode project. The display name of the app
-          # still comes from the export preset; this is only the build name.
+          # Run the actual build
           godot \
             --headless \
             --verbose \
             --export-release \
             "iOS" \
-            "../build/iOS/ClicksAndPoints.ipa" \
-            2>&1 | tee "$RUNNER_TEMP/godot-export.log"
+            "$OUTPUT_PATH"
 
-          GODOT_EXIT=${PIPESTATUS[0]}
+      - name: Apply Liquid Glass icons
+        run: |
+          cd "$PROJECT_PATH"
 
-          set -e
-
-          IPA="../build/iOS/ClicksAndPoints.ipa"
-
-          # Godot can print [ DONE ] and then report that the preset failed,
-          # so don't use [ DONE ] by itself as proof of a successful export.
-          if grep -q 'Project export for preset "iOS" failed' "$RUNNER_TEMP/godot-export.log"; then
-            echo "Godot reported that the iOS export failed."
-            exit 1
-          fi
-
-          case "$GODOT_EXIT" in
-            0) ;;
-            134)
-              echo "::warning::Godot crashed during shutdown; checking generated project files."
-              ;;
-            *)
-              echo "Godot failed with unexpected exit code $GODOT_EXIT"
-              exit "$GODOT_EXIT"
-              ;;
-          esac
-
-          test -f "../build/iOS/ClicksAndPoints.xcodeproj/project.pbxproj"
-          test -f "../build/iOS/ClicksAndPoints.xcodeproj/xcshareddata/xcschemes/ClicksAndPoints.xcscheme"
-          plutil -lint "../build/iOS/ClicksAndPoints/export_options.plist"
-
-          # Run a fully vibecoded python script to move the apple icon to iOS. im sorry guys
+          # Run python script to move the apple icon to iOS.
           # Eventually maybe one day godot will do this itself idk why it doesnt
-          # There's a PR open so fingers crossed
-          python3 "$GITHUB_WORKSPACE/workflow/.github/workflows/scripts/apply_ios_icon.py" \
-            "../build/iOS/ClicksAndPoints.xcodeproj" \
+          # There's a PR open so fingers crossed: https://github.com/godotengine/godot/pull/124427
+          python3 "$GITHUB_WORKSPACE/.github/workflows/scripts/apply_ios_icon.py" \
+            "../${{ env.BUILD_PATH }}/${{ env.BUILD_NAME }}.xcodeproj" \
             "icons/apple/apple.icon"
 
+      - name: Build IPA
+        env:
+          EXPORT_NAME: ${{ env.BUILD_PATH }}/${{ env.BUILD_NAME }}
+        run: |
           # Build and sign an archive.
           xcodebuild \
-            -project "../build/iOS/ClicksAndPoints.xcodeproj" \
-            -scheme "ClicksAndPoints" \
+            -project "$EXPORT_NAME.xcodeproj" \
+            -scheme "${{ env.BUILD_NAME }}" \
             -configuration Release \
             -destination "generic/platform=iOS" \
-            -archivePath "../build/iOS/ClicksAndPoints.xcarchive" \
+            -archivePath "$EXPORT_NAME.xcarchive" \
             archive
 
           # Package the archive into an IPA.
           xcodebuild \
             -exportArchive \
-            -archivePath "../build/iOS/ClicksAndPoints.xcarchive" \
-            -exportOptionsPlist "../build/iOS/ClicksAndPoints/export_options.plist" \
-            -exportPath "../build/iOS"
+            -archivePath "$EXPORT_NAME.xcarchive" \
+            -exportOptionsPlist "$EXPORT_NAME/export_options.plist" \
+            -exportPath "${{ env.BUILD_PATH }}"
 
-          # An IPA is a ZIP archive containing Payload/<app>.app.
-          test -f "$IPA"
-          unzip -tq "$IPA"
-          unzip -Z1 "$IPA" | grep -Eq '^Payload/[^/]+\.app/Info\.plist$'
-
-          exit 0
+          # Rename it because ios.ipa looks nicer in the actions download thing
+          mv "$EXPORT_NAME.ipa" "$BUILD_PATH/ios.ipa"
 
       - name: Upload iOS artifact
         uses: actions/upload-artifact@v7
         with:
-          name: iOS
-          path: build/iOS/ClicksAndPoints.ipa
+          path: build/ios/ios.ipa
+          archive: false
           if-no-files-found: error
-
-      - name: Clean up Apple signing files
-        if: ${{ always() }}
-        shell: bash
-        run: |
-          if [ -n "${IOS_INSTALLED_PROFILE:-}" ]; then
-            rm -f "$IOS_INSTALLED_PROFILE"
-          fi
-          security delete-keychain "$RUNNER_TEMP/ios-signing.keychain-db" || true
