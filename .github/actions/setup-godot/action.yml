@@ -1,0 +1,16 @@
+name: "Setup Godot"
+description: "Sets up... godot? what did you expect"
+
+inputs:
+  godot-version:
+    description: "Godot Engine Version"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: chickensoft-games/setup-godot@v2
+      with:
+        version: ${{ inputs.godot-version }}
+        use-dotnet: false # gdscript ftw, I dont use dotnet
+        include-templates: true # include the Godot export template so you can actually export the game
