@@ -13,7 +13,7 @@ env:
 
 jobs:
   export:
-    name: Export ${{ matrix.platform }}
+    name: Export ${{ matrix.display_name }}
     runs-on: ubuntu-26.04
 
     strategy:
@@ -23,18 +23,22 @@ jobs:
           - platform: windows
             export_preset: Windows Desktop
             output_filename: clicks-and-points.exe
+            display_name: Windows
 
           - platform: linux
             export_preset: Linux
             output_filename: clicks-and-points.x86_64
+            display_name: Linux
 
           - platform: web
             export_preset: Web
             output_filename: clicks-and-points-${{ github.run_id }}.html
+            display_name: Web
 
           - platform: android
             export_preset: Android
             output_filename: clicks-and-points.apk
+            display_name: Android (ew)
     steps:
       - name: Check out public actions repo
         uses: actions/checkout@v7
