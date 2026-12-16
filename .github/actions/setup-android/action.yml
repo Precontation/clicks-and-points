@@ -36,7 +36,8 @@ runs:
     - name: Setup Android SDK
       shell: bash
       run: |
-        sdkmanager --sdk_root="$ANDROID_HOME" \
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+        --sdk_root="$ANDROID_HOME" \
         "platform-tools" \
         "build-tools;35.0.1" \
         "platforms;android-35" \
