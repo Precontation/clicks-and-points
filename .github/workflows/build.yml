@@ -2,7 +2,19 @@ name: Build Clicks & Points
 
 on:
   workflow_dispatch:
-
+    inputs:
+      release_type:
+        description: "Create a release"
+        type: choice
+        default: prerelease
+        options:
+          - release
+          - prerelease
+          - none
+      is_draft:
+        description: "Create as draft"
+        type: boolean
+        default: true
 defaults:
   run:
     shell: bash
@@ -130,6 +142,9 @@ jobs:
     name: Export macOS
     runs-on: xcode-27
 
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
     env:
       BUILD_FILENAME: "clicks-and-points.app"
 
@@ -153,6 +168,10 @@ jobs:
         working-directory: ${{ env.PROJECT_PATH }}
         run: |
           godot --headless --import
+
+      - name: Get version # Run this in export-mac because you only need to do it once and mac is only run once
+        id: version
+        run: echo "version=$(grep '^config/version=' "$PROJECT_PATH/project.godot" | cut -d= -f2 | tr -d '"')" >> "$GITHUB_OUTPUT"
 
       - name: Setup actool
         run: |
@@ -389,3 +408,63 @@ jobs:
           path: build/ios/ios.ipa
           archive: false
           if-no-files-found: error
+
+  create-release:
+    name: Create GitHub release
+    runs-on: ubuntu-24.04
+    needs: [export, export-mac, export-ios]
+    if: inputs.release_type != 'none'
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: build
+          pattern: "*.{zip,ipa}" # only download the .zip files (aka no github pages, handle seperately)
+          merge-multiple: true # keeps them in the same directory (ex /mac.zip/mac.zip -> /mac.zip)
+          skip-decompress: true # because they're nicely zipped how i want them to be
+
+      - name: Download web artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: build
+
+      - name: Extract GitHub Pages artifact
+        run: |
+          mkdir -p build/web
+          tar -xf build/artifact.tar -C build/web
+
+      - name: Zip web folder
+        run: |
+          cd build/web
+          zip -qry ../web.zip .
+
+      - name: Check if version already exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.export-mac.outputs.version }}
+        run: |
+          if gh release view --repo "$GITHUB_REPOSITORY" "$VERSION"
+          then
+            echo "::error::Version already exists! Not creating release."
+            exit 1
+          fi
+
+      - name: GH Release
+        uses: softprops/action-gh-release@v3.0.6
+        with:
+          files: |
+            build/web.zip
+            build/linux.zip
+            build/windows.zip
+            build/android.zip
+            build/mac.zip
+            build/ios.ipa
+          tag_name: ${{ needs.export-mac.outputs.version }}
+          overwrite_files: false
+          draft: ${{ inputs.is_draft }}
+          prerelease: ${{ inputs.release_type == 'prerelease' }}
