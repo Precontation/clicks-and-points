@@ -11,6 +11,10 @@ on:
           - release
           - prerelease
           - none
+      is_draft:
+        description: "Create as draft"
+        type: boolean
+        default: true
 defaults:
   run:
     shell: bash
@@ -462,4 +466,11 @@ jobs:
             build/ios.ipa
           tag_name: ${{ needs.export-mac.outputs.version }}
           overwrite_files: false
+          draft: true
           prerelease: ${{ inputs.release_type == 'prerelease' }}
+      - name: Publish release
+        if: inputs.is_draft == false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.export-mac.outputs.version }}
+        run: gh release edit "$VERSION" --draft=false --repo "$GITHUB_REPOSITORY"
