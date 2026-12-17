@@ -11,10 +11,6 @@ on:
           - release
           - prerelease
           - none
-      is_draft:
-        description: "Create as draft"
-        type: boolean
-        default: true
 defaults:
   run:
     shell: bash
@@ -466,5 +462,4 @@ jobs:
             build/ios.ipa
           tag_name: ${{ needs.export-mac.outputs.version }}
           overwrite_files: false
-          draft: ${{ inputs.is_draft }}
           prerelease: ${{ inputs.release_type == 'prerelease' }}
