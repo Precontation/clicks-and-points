@@ -104,17 +104,30 @@ jobs:
           "build/web/${{ matrix.output_filename }}"
           "build/web/index.html"
 
-      - name: Prepare every other export lol
-        if: matrix.platform != 'web'
+      - name: Prepare Android export
+        if: matrix.platform == 'android'
+        run: |
+          mv build/android/clicks-and-points.apk build/android.apk
+
+      - name: Prepare exports (no web or android)
+        if: matrix.platform != 'web' && matrix.platform != 'android'
         run: |
           cd build/${{ matrix.platform }}
           zip -qry "../${{ matrix.platform }}.zip" .
 
-      - name: Upload artifact (no web)
-        if: matrix.platform != 'web'
+      - name: Upload artifact (no web or android)
+        if: matrix.platform != 'web' && matrix.platform != 'android'
         uses: actions/upload-artifact@v7
         with:
           path: build/${{ matrix.platform }}.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Android artifact
+        if: matrix.platform == 'android'
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/${{ matrix.platform }}.apk
           archive: false
           if-no-files-found: error
 
@@ -256,7 +269,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: build
-          pattern: "*.zip" # only download the .zip files (aka no github pages, handle seperately)
+          pattern: "*.{zip,apk}" # only download the .zip and .apk files (aka no github pages, handle seperately)
           merge-multiple: true # keeps them in the same directory (ex /mac.zip/mac.zip -> /mac.zip)
           skip-decompress: true # because they're nicely zipped how i want them to be
 
@@ -283,7 +296,7 @@ jobs:
           butler push build/web "$ITCHIO_NAME:web-stable"
           butler push build/linux.zip "$ITCHIO_NAME:linux-stable"
           butler push build/windows.zip "$ITCHIO_NAME:windows-stable"
-          butler push build/android.zip "$ITCHIO_NAME:android-stable"
+          butler push build/android.apk "$ITCHIO_NAME:android-stable"
           butler push build/mac.zip "$ITCHIO_NAME:mac-stable"
 
   export-ios:
@@ -426,7 +439,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: build
-          pattern: "*.{zip,ipa}" # only download the .zip files (aka no github pages, handle seperately)
+          pattern: "*.{zip,ipa,apk}" # only download certain files (aka no github pages, handle seperately)
           merge-multiple: true # keeps them in the same directory (ex /mac.zip/mac.zip -> /mac.zip)
           skip-decompress: true # because they're nicely zipped how i want them to be
 
@@ -464,7 +477,7 @@ jobs:
             build/web.zip
             build/linux.zip
             build/windows.zip
-            build/android.zip
+            build/android.apk
             build/mac.zip
             build/ios.ipa
           tag_name: ${{ needs.export-mac.outputs.version }}
