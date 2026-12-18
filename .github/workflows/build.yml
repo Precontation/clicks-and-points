@@ -15,6 +15,9 @@ on:
         description: "Create as draft"
         type: boolean
         default: true
+      release_notes:
+        description: "Release notes"
+        type: string
 defaults:
   run:
     shell: bash
@@ -468,9 +471,10 @@ jobs:
           overwrite_files: false
           draft: true
           prerelease: ${{ inputs.release_type == 'prerelease' }}
+          body: ${{ inputs.release_notes || format('Automated build of Clicks & Points v{0}', needs.export-mac.outputs.version)}}
       - name: Publish release
         if: inputs.is_draft == false
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.export-mac.outputs.version }}
-        run: gh release edit "$VERSION" --draft=false --notes "Automated build of Clicks & Points v$VERSION." --repo "$GITHUB_REPOSITORY"
+        run: gh release edit "$VERSION" --draft=false --repo "$GITHUB_REPOSITORY"
