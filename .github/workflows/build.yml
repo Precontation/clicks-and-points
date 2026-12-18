@@ -11,13 +11,16 @@ on:
           - release
           - prerelease
           - none
+
       release_notes:
         description: "Release notes"
         type: string
+
       is_draft:
         description: "Create as draft"
         type: boolean
         default: false
+
 defaults:
   run:
     shell: bash
