@@ -3,8 +3,13 @@ name: Build Clicks & Points
 on:
   workflow_dispatch:
     inputs:
+      push_to_itch:
+        description: "Push to itch.io"
+        type: boolean
+        default: true
+
       release_type:
-        description: "Create a release"
+        description: "Create a GitHub release"
         type: choice
         default: prerelease
         options:
@@ -13,11 +18,11 @@ on:
           - none
 
       release_notes:
-        description: "Release notes"
+        description: "GitHub release notes"
         type: string
 
       is_draft:
-        description: "Create as draft"
+        description: "Create as draft (GitHub releases)"
         type: boolean
         default: false
 
@@ -261,7 +266,7 @@ jobs:
     name: Deploy to itch.io
     runs-on: ubuntu-24.04
     needs: [export, export-mac]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.push_to_itch
 
     env:
       BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
