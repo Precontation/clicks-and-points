@@ -296,11 +296,11 @@ jobs:
 
       - name: Push to itch.io
         run: |
-          butler push build/web "$ITCHIO_NAME:web-stable"
-          butler push build/linux.zip "$ITCHIO_NAME:linux-stable"
-          butler push build/windows.zip "$ITCHIO_NAME:windows-stable"
-          butler push build/android.apk "$ITCHIO_NAME:android-stable"
-          butler push build/mac.zip "$ITCHIO_NAME:mac-stable"
+          butler push build/web "$ITCHIO_NAME:web"
+          butler push build/linux.zip "$ITCHIO_NAME:linux"
+          butler push build/windows.zip "$ITCHIO_NAME:windows"
+          butler push build/android.apk "$ITCHIO_NAME:android"
+          butler push build/mac.zip "$ITCHIO_NAME:mac"
 
   export-ios:
     name: Export iOS
