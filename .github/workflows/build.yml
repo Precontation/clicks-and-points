@@ -473,4 +473,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.export-mac.outputs.version }}
-        run: gh release edit "$VERSION" --draft=false --repo "$GITHUB_REPOSITORY"
+        run: gh release edit "$VERSION" --draft=false --notes "Automated build of Clicks & Points v$VERSION." --repo "$GITHUB_REPOSITORY"
